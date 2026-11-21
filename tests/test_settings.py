@@ -74,3 +74,66 @@ def test_get_secret_swallows_missing_secrets_file(monkeypatch):
             raise RuntimeError("No secrets found")
     monkeypatch.setattr(settings.st, "secrets", Boom())
     assert settings.get_secret("SHEET_ID", "fallback") == "fallback"
+
+
+# ----------------------------
+# Secrets diagnostics
+# ----------------------------
+class FakeSecrets(dict):
+    """Stands in for st.secrets: a mapping whose values may be nested tables."""
+
+
+def _patch_secrets(monkeypatch, mapping):
+    fake = FakeSecrets(mapping)
+    monkeypatch.setattr(settings.st, "secrets", fake)
+    monkeypatch.setattr(
+        settings, "get_secret",
+        lambda key, default=None: fake.get(key, default),
+    )
+
+
+def test_secrets_status_reports_what_is_set(monkeypatch):
+    _patch_secrets(monkeypatch, {"CHECKIN_SECRET": "real-secret", "kiosk_pin": "1234"})
+    rows = {r["name"]: r for r in settings.secrets_status()}
+    assert rows["CHECKIN_SECRET"]["set"] is True
+    assert rows["kiosk_pin"]["set"] is True
+    assert rows["SLACK_TOKEN"]["set"] is False
+    assert rows["CHECKIN_SECRET"]["required"] is True
+    assert rows["kiosk_pin"]["required"] is False
+
+
+def test_a_blank_secret_counts_as_unset(monkeypatch):
+    _patch_secrets(monkeypatch, {"CHECKIN_SECRET": "   "})
+    rows = {r["name"]: r for r in settings.secrets_status()}
+    assert rows["CHECKIN_SECRET"]["set"] is False
+
+
+def test_a_secret_nested_under_a_section_is_flagged(monkeypatch):
+    # The real-world mistake: pasted below [gcp_service_account], so TOML makes
+    # it a key of that table and st.secrets["CHECKIN_SECRET"] never sees it.
+    _patch_secrets(monkeypatch, {
+        "gcp_service_account": {"type": "service_account", "CHECKIN_SECRET": "oops"},
+    })
+    assert settings.misplaced_secrets() == {"CHECKIN_SECRET": "gcp_service_account"}
+    rows = {r["name"]: r for r in settings.secrets_status()}
+    assert rows["CHECKIN_SECRET"]["set"] is False
+    assert rows["CHECKIN_SECRET"]["misplaced_in"] == "gcp_service_account"
+
+
+def test_correctly_placed_secrets_are_not_flagged(monkeypatch):
+    _patch_secrets(monkeypatch, {
+        "CHECKIN_SECRET": "real-secret",
+        "gcp_service_account": {"type": "service_account"},
+    })
+    assert settings.misplaced_secrets() == {}
+
+
+def test_secrets_status_survives_no_secrets_file(monkeypatch):
+    class Exploding:
+        def items(self):
+            raise FileNotFoundError("no secrets.toml")
+
+    monkeypatch.setattr(settings.st, "secrets", Exploding())
+    monkeypatch.setattr(settings, "get_secret", lambda key, default=None: default)
+    assert settings.misplaced_secrets() == {}
+    assert all(r["set"] is False for r in settings.secrets_status())

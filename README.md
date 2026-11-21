@@ -159,6 +159,13 @@ kiosk_pin = "1234"
 ROTATION_SECONDS = 30
 ```
 
+These three lines must go **above** any `[section]` header in the Secrets box (the
+`[gcp_service_account]` block is usually the only one). TOML puts every line after a
+`[header]` into that table, so a secret pasted at the bottom silently becomes
+`gcp_service_account.CHECKIN_SECRET` and the app never finds it. **Settings → Secrets
+check** lists every secret, says whether the app can read it, and calls out this exact
+mistake — it never shows the values.
+
 `CHECKIN_SECRET` is the only one that really matters. **Until it is set the app uses a
 default that is published in this repo**, so anyone who can read the source can generate
 valid codes — the kiosk shows a red warning while that is the case. Generate one with:

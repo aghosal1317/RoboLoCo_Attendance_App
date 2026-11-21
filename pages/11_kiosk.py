@@ -40,6 +40,11 @@ if using_dev_secret():
         "source and anyone reading the repo can generate them. Set it in Streamlit "
         "secrets before relying on this."
     )
+    st.caption(
+        "Already added it? It has to sit **above** the `[gcp_service_account]` line in the "
+        "Secrets box — anything below a `[section]` header belongs to that section and the "
+        "app can't see it. Settings → Secrets check will tell you which it is."
+    )
 
 # ----------------------------
 # Result of ending a meeting — shown before the "no meeting open" branch

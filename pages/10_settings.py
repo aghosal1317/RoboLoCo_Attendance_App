@@ -3,6 +3,7 @@ from data_loader import inspect_sheet, get_service_account_email
 from settings import (
     get_sheet_id, get_sheet_id_source, set_sheet_id, clear_sheet_id,
     parse_sheet_id, sheet_url, check_admin_login, DEFAULT_SHEET_ID,
+    secrets_status,
 )
 
 st.title("Settings — Season Spreadsheet")
@@ -156,6 +157,49 @@ if switch_clicked:
         st.success(f"The app now uses [{saved_id}]({sheet_url(saved_id)}). Every page will load from it on next refresh.")
         st.info("To keep this after the app restarts, add this line to the app's **Secrets** on Streamlit Cloud (step 6 above):")
         st.code(f'SHEET_ID = "{saved_id}"', language="toml")
+
+st.divider()
+
+# ----------------------------
+# Secrets check — names and whether they're readable, never the values
+# ----------------------------
+st.subheader("Secrets check")
+st.caption(
+    "Whether the app can actually read each secret. Values are never shown here or logged."
+)
+
+rows = secrets_status()
+misplaced = [r for r in rows if r["misplaced_in"]]
+
+for r in rows:
+    if r["set"]:
+        st.markdown(f"✅ `{r['name']}` — {r['purpose']}")
+    elif r["misplaced_in"]:
+        st.markdown(
+            f"⚠️ `{r['name']}` — found inside `[{r['misplaced_in']}]`, so the app can't see it"
+        )
+    elif r["required"]:
+        st.markdown(f"❌ `{r['name']}` — **not set.** {r['purpose']}")
+    else:
+        st.markdown(f"➖ `{r['name']}` — not set, using the built-in default")
+
+if misplaced:
+    st.error(
+        "**Those secrets are in the wrong place in the Secrets box.** In TOML every line "
+        "after a `[section]` header belongs to that section, so anything pasted at the "
+        "bottom — under `[gcp_service_account]` — is hidden from the app. Move those lines "
+        "**above** the first `[` line."
+    )
+    st.code(
+        '''CHECKIN_SECRET = "a-long-random-string"
+kiosk_pin = "1234"
+ROTATION_SECONDS = 30
+
+[gcp_service_account]
+type = "service_account"
+...''',
+        language="toml",
+    )
 
 with st.expander("Reset to the built-in default sheet"):
     st.caption(f"Removes the override set on this page. The app will use the `SHEET_ID` secret if set, otherwise `{DEFAULT_SHEET_ID}`.")

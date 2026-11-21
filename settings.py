@@ -129,3 +129,64 @@ def check_kiosk_pin(pin):
     """Constant-time check of the kiosk PIN."""
     expected = str(get_secret("kiosk_pin", DEFAULT_KIOSK_PIN))
     return hmac.compare_digest((pin or "").strip().encode(), expected.encode())
+
+
+# ----------------------------
+# Secrets diagnostics
+# ----------------------------
+# Every secret the app looks for, what it does, and whether the app is
+# meaningfully insecure or broken without it.
+CHECKED_SECRETS = (
+    ("CHECKIN_SECRET", "Rotating check-in / check-out codes", True),
+    ("SHEET_ID", "Which spreadsheet the season uses", False),
+    ("kiosk_pin", "PIN for the kiosk code screen", False),
+    ("ROTATION_SECONDS", "How often the codes change", False),
+    ("SLACK_TOKEN", "Reading attendance reactions from Slack", False),
+    ("admin_username", "Login for this page", False),
+    ("admin_password", "Login for this page", False),
+)
+
+
+def misplaced_secrets():
+    """
+    Secret names that exist but are nested inside a [section].
+
+    TOML puts every line after a [header] into that table, so a key pasted at
+    the *bottom* of the Secrets box — below [gcp_service_account] — becomes
+    gcp_service_account.CHECKIN_SECRET and is invisible to
+    st.secrets["CHECKIN_SECRET"]. That is the usual reason a secret someone is
+    certain they set still reads as unset. Returns {secret_name: section_name}.
+    """
+    found = {}
+    try:
+        items = list(st.secrets.items())
+    except Exception:
+        return found
+    wanted = {name for name, _, _ in CHECKED_SECRETS}
+    for section, value in items:
+        if not hasattr(value, "keys"):
+            continue
+        try:
+            keys = list(value.keys())
+        except Exception:
+            continue
+        for key in keys:
+            if key in wanted:
+                found[key] = section
+    return found
+
+
+def secrets_status():
+    """One row per secret, for the readout on the Settings page. Never the values."""
+    misplaced = misplaced_secrets()
+    rows = []
+    for name, purpose, required in CHECKED_SECRETS:
+        value = get_secret(name)
+        rows.append({
+            "name": name,
+            "purpose": purpose,
+            "required": required,
+            "set": value is not None and str(value).strip() != "",
+            "misplaced_in": misplaced.get(name),
+        })
+    return rows
